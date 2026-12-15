@@ -27,7 +27,7 @@ This server calls Microsoft's Teams APIs directly (Substrate, chatsvc, CSA)  - t
 
 - Node.js 18+
 - A Microsoft account with Teams access
-- Google Chrome, Microsoft Edge, or Chromium browser installed
+- Google Chrome, Microsoft Edge, or Chromium browser installed (override with `MSTEAMS_BROWSER`, e.g. `msedge`)
 
 ### Configure Your MCP Client
 
