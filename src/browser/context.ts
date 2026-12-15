@@ -131,13 +131,11 @@ function cleanupStaleSingletonLock(): boolean {
 }
 
 /**
- * Determines the browser channel to use based on the platform.
- * - Windows: Use Microsoft Edge (always installed on Windows 10+)
- * - macOS/Linux: Use Chrome
- * 
- * @returns The browser channel name for Playwright
+ * Playwright browser channel: MSTEAMS_BROWSER if set, else Edge on Windows, Chrome elsewhere.
  */
-function getBrowserChannel(): 'msedge' | 'chrome' {
+function getBrowserChannel(): string {
+  const override = process.env.MSTEAMS_BROWSER?.trim().toLowerCase();
+  if (override) return override;
   return process.platform === 'win32' ? 'msedge' : 'chrome';
 }
 
@@ -179,6 +177,8 @@ export async function createBrowserContext(
       channel,
       viewport: opts.viewport,
       acceptDownloads: false,
+      // GPU via /dev/dxg can crash WSL2 hosts.
+      args: ['--disable-gpu'],
     });
 
     // Persistent contexts start with one page; use it or create one
@@ -209,8 +209,9 @@ export async function createBrowserContext(
       throw new Error('Could not launch the Teams login browser because another MCP process is using its profile. Close the existing Teams login window and try again.');
     }
 
-    const browserName = channel === 'msedge' ? 'Microsoft Edge' : 'Google Chrome';
-    const installHint = channel === 'msedge'
+    const isEdge = channel.startsWith('msedge');
+    const browserName = isEdge ? 'Microsoft Edge' : 'Google Chrome';
+    const installHint = isEdge
       ? 'Edge should be pre-installed on Windows. Try updating Windows or reinstalling Edge.'
       : 'Install Chrome from https://www.google.com/chrome/ or run: npx playwright install chromium';
 

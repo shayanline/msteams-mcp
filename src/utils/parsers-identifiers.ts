@@ -178,6 +178,11 @@ export function extractActivityTimestamp(msg: Record<string, unknown>): string |
   return null;
 }
 
+/** Sender MRI from a chatsvc `from`, which may be a contact URL ending in the MRI. */
+export function senderMri(from: string | undefined): string {
+  return from ? from.slice(from.lastIndexOf('/') + 1) : '';
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // ID Extraction
 // ─────────────────────────────────────────────────────────────────────────────

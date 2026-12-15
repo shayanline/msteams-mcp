@@ -19,6 +19,7 @@ export {
   buildMessageLink,
   extractMessageTimestamp,
   extractActivityTimestamp,
+  senderMri,
   decodeBase64Guid,
   extractObjectId,
   buildOneOnOneConversationId,
