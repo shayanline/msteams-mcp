@@ -11,7 +11,7 @@ import { ErrorCode, createError } from '../types/errors.js';
 import { type Result, ok, err } from '../types/result.js';
 import { getUserDisplayName } from '../auth/token-extractor.js';
 import { requireMessageAuth, requireMessageAuthWithConfig, getTeamsBaseUrl, getTenantId } from '../utils/auth-guards.js';
-import { stripHtml, extractLinks, buildMessageLink, buildOneOnOneConversationId, extractObjectId, getConversationType, markdownToTeamsHtml, escapeHtmlChars, type ExtractedLink } from '../utils/parsers.js';
+import { stripHtml, extractLinks, buildMessageLink, buildOneOnOneConversationId, extractObjectId, getConversationType, markdownToTeamsHtml, escapeHtmlChars, senderMri, type ExtractedLink } from '../utils/parsers.js';
 import { SELF_CHAT_ID, MRI_ORGID_PREFIX } from '../constants.js';
 import { formatHumanReadableDate } from './chatsvc-common.js';
 import type { RawChatsvcMessage, RawConversationResponse, RawCreateThreadResponse } from '../types/api-responses.js';
@@ -343,7 +343,7 @@ export async function getMessage(
 
   const content = msg.content || '';
   const contentType = msg.messagetype || 'Text';
-  const fromMri = msg.from || '';
+  const fromMri = senderMri(msg.from);
   const displayName = msg.imdisplayname || msg.displayName;
 
   const timestamp = msg.originalarrivaltime ||
@@ -482,7 +482,7 @@ export async function getThreadMessages(
     const content = msg.content || '';
     const contentType = msg.messagetype || 'Text';
 
-    const fromMri = msg.from || '';
+    const fromMri = senderMri(msg.from);
     const displayName = msg.imdisplayname || msg.displayName;
 
     const timestamp = msg.originalarrivaltime ||
@@ -827,7 +827,7 @@ export async function extractParticipantNames(
   const senderNames = new Set<string>();
   for (const msg of messages) {
     const m = msg as RawChatsvcMessage;
-    const fromMri = m.from || '';
+    const fromMri = senderMri(m.from);
     const displayName = m.imdisplayname;
 
     if (fromMri === auth.userMri || !displayName) {

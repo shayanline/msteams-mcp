@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ok, err } from '../types/result.js';
 import { ErrorCode, createError } from '../types/errors.js';
+import type * as Parsers from '../utils/parsers.js';
 
 vi.mock('../utils/http.js', () => ({ httpRequest: vi.fn() }));
 vi.mock('../utils/auth-guards.js', () => ({
@@ -8,7 +9,8 @@ vi.mock('../utils/auth-guards.js', () => ({
   getTeamsBaseUrl: vi.fn(),
   getTenantId: vi.fn(),
 }));
-vi.mock('../utils/parsers.js', () => ({
+vi.mock('../utils/parsers.js', async (importOriginal) => ({
+  senderMri: (await importOriginal<typeof Parsers>()).senderMri,
   stripHtml: vi.fn((s: string) => `stripped:${s}`),
   extractLinks: vi.fn((content: string) => (content.includes('LINKME') ? [{ url: 'http://x', text: 'x' }] : [])),
   buildMessageLink: vi.fn(() => 'LINK'),
@@ -149,6 +151,46 @@ describe('getActivityFeed', () => {
     expect(byId['500'].conversationId).toBe('19:fromCamel');
     expect(byId['500'].topic).toBe('CamelTopic');
     expect(byId['500'].activityLink).toBe('LINK');
+  });
+
+  it('reads actor, text and source thread from properties.activity (current feed format)', async () => {
+    const ME = 'https://teams.cloud.microsoft/api/chatsvc/fr/v1/users/ME/contacts/8:orgid:me';
+    const base = { messagetype: 'Text', content: '', from: ME, imdisplayname: '', conversationid: '48:notifications' };
+    mockHttp.mockResolvedValueOnce(httpOk({ messages: [
+      { ...base, id: '1', originalarrivaltime: '2024-01-04T00:00:00Z', clumpId: 'nr:system:clump:Reactions', properties: { activity: {
+        activityType: 'reactionInChat', messagePreview: 'espace disque plein', sourceUserId: '8:orgid:nico', sourceUserImDisplayName: 'Nicolas',
+        sourceThreadId: '19:meeting_x@thread.v2', sourceMessageId: 1797260715391, sourceReplyChainId: 1797260715391, sourceThreadTopic: 'Point hebdo',
+      } } },
+      { ...base, id: '2', originalarrivaltime: '2024-01-03T00:00:00Z', properties: { activity: {
+        activityType: 'mentionInChat', messagePreview: 'Loic : review?', sourceUserId: '8:orgid:nico', sourceUserImDisplayName: 'Nicolas',
+        sourceThreadId: '19:chan@thread.tacv2', sourceMessageId: 1797000000002, sourceReplyChainId: 1797000000001,
+      } } },
+      { ...base, id: '3', originalarrivaltime: '2024-01-02T00:00:00Z', clumpId: 'ef56c0de-36fc-4ef8-b417-3d82ba9d073c', properties: { activity: {
+        activityType: 'msGraph', messagePreview: 'Gouter', sourceUserId: '28:app:calendar', sourceUserImDisplayName: 'Sébastien', sourceThreadId: '', sourceMessageId: 1,
+      } } },
+    ] }));
+    const res = await getActivityFeed();
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const byId = Object.fromEntries(res.value.activities.map(x => [x.id, x]));
+
+    expect(byId['1']).toMatchObject({
+      type: 'reaction', content: 'stripped:espace disque plein', topic: 'Point hebdo',
+      sender: { mri: '8:orgid:nico', displayName: 'Nicolas' }, conversationId: '19:meeting_x@thread.v2', activityLink: 'LINK',
+    });
+    expect(mockBuildLink).toHaveBeenCalledWith(expect.objectContaining({
+      conversationId: '19:meeting_x@thread.v2', messageId: '1797260715391', parentMessageId: undefined,
+    }));
+
+    expect(byId['2'].type).toBe('mention');
+    expect(mockBuildLink).toHaveBeenCalledWith(expect.objectContaining({
+      conversationId: '19:chan@thread.tacv2', messageId: '1797000000002', parentMessageId: '1797000000001',
+    }));
+
+    // App notification without a source thread: no unresolvable clumpId, no deep link.
+    expect(byId['3']).toMatchObject({ type: 'message', content: 'stripped:Gouter', sender: { mri: '28:app:calendar', displayName: 'Sébastien' } });
+    expect(byId['3'].conversationId).toBeUndefined();
+    expect(byId['3'].activityLink).toBeUndefined();
   });
 
   it('passes tenant undefined to buildMessageLink when tenant id is null', async () => {

@@ -8,7 +8,7 @@ import { httpRequest } from '../utils/http.js';
 import { CHATSVC_API, getSkypeAuthHeaders } from '../utils/api-config.js';
 import { type Result, ok } from '../types/result.js';
 import { requireMessageAuthWithConfig, getTeamsBaseUrl, getTenantId } from '../utils/auth-guards.js';
-import { stripHtml, extractLinks, buildMessageLink, extractActivityTimestamp, type ExtractedLink } from '../utils/parsers.js';
+import { stripHtml, extractLinks, buildMessageLink, extractActivityTimestamp, senderMri, type ExtractedLink } from '../utils/parsers.js';
 import { DEFAULT_ACTIVITY_LIMIT, VIRTUAL_CONVERSATION_PREFIX } from '../constants.js';
 import type { RawChatsvcMessage } from '../types/api-responses.js';
 
@@ -54,14 +54,32 @@ export interface GetActivityResult {
   syncState?: string;
 }
 
+/** `properties.activity` of current feed items, whose `content` is empty. */
+interface RawActivity {
+  activityType?: string;
+  messagePreview?: string;
+  sourceUserId?: string;
+  sourceUserImDisplayName?: string;
+  /** Empty for app notifications. */
+  sourceThreadId?: string;
+  sourceMessageId?: number | string;
+  sourceReplyChainId?: number | string;
+  sourceThreadTopic?: string;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Internal Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Determines the activity type from message content and properties.
+ * Determines the activity type from activity metadata, else from message content.
  */
-function detectActivityType(msg: Record<string, unknown>): ActivityType {
+function detectActivityType(msg: Record<string, unknown>, activity: RawActivity | undefined): ActivityType {
+  const activityType = activity?.activityType ?? '';
+  if (activityType.startsWith('mention')) return 'mention';
+  if (activityType.startsWith('reaction')) return 'reaction';
+  if (activityType.startsWith('reply')) return 'reply';
+
   const content = msg.content as string || '';
   const messageType = msg.messagetype as string || '';
   
@@ -168,41 +186,52 @@ export async function getActivityFeed(
     const id = msg.id || msg.originalarrivaltime;
     if (!id) continue;
 
-    const content = msg.content || '';
+    const activity = msg.properties?.activity as RawActivity | undefined;
+
+    const content = msg.content || activity?.messagePreview || '';
     const contentType = msg.messagetype || 'Text';
 
-    const fromMri = msg.from || '';
-    const displayName = msg.imdisplayname || msg.displayName;
+    const fromMri = activity?.sourceUserId || senderMri(msg.from);
+    const displayName = activity?.sourceUserImDisplayName || msg.imdisplayname || msg.displayName;
 
     // Safely extract timestamp - returns null if no valid timestamp found
     const timestamp = extractActivityTimestamp(msg);
     if (!timestamp) continue;
 
-    // Get source conversation - prefer clumpId (actual source) over conversationid
-    // Some activity items have conversationid as "48:notifications" (the virtual conversation)
-    // which doesn't work for deep links. clumpId contains the real source conversation.
-    const rawConversationId = msg.conversationid || msg.conversationId;
-    const clumpId = msg.clumpId;
-    
-    // Use clumpId if conversationid is a virtual conversation (48:xxx format)
-    const isVirtualConversation = rawConversationId?.startsWith(VIRTUAL_CONVERSATION_PREFIX);
-    const conversationId = (isVirtualConversation && clumpId) ? clumpId : rawConversationId;
-    
-    const topic = msg.threadtopic || msg.topic;
+    let conversationId: string | undefined;
+    let linkMessageId = id;
+    let parentMessageId: string | undefined;
+    if (activity) {
+      // clumpId is a grouping key here, not a conversation.
+      conversationId = activity.sourceThreadId || undefined;
+      if (conversationId && activity.sourceMessageId !== undefined) {
+        linkMessageId = String(activity.sourceMessageId);
+        const chainId = String(activity.sourceReplyChainId ?? linkMessageId);
+        if (chainId !== linkMessageId) parentMessageId = chainId;
+      }
+    } else {
+      // conversationid may be the virtual 48:notifications; clumpId is the source.
+      const rawConversationId = msg.conversationid || msg.conversationId;
+      const isVirtualConversation = rawConversationId?.startsWith(VIRTUAL_CONVERSATION_PREFIX);
+      conversationId = (isVirtualConversation && msg.clumpId) ? msg.clumpId : rawConversationId;
+    }
+
+    const topic = msg.threadtopic || msg.topic || activity?.sourceThreadTopic;
 
     // Build activity link if we have a valid source conversation context
     // Skip virtual conversations (48:xxx) as they don't produce working deep links
     let activityLink: string | undefined;
-    if (conversationId && !conversationId.startsWith(VIRTUAL_CONVERSATION_PREFIX) && /^\d+$/.test(id)) {
+    if (conversationId && !conversationId.startsWith(VIRTUAL_CONVERSATION_PREFIX) && /^\d+$/.test(linkMessageId)) {
       activityLink = buildMessageLink({
         conversationId,
-        messageId: id,
+        messageId: linkMessageId,
         tenantId: getTenantId() ?? undefined,
+        parentMessageId,
         teamsBaseUrl: getTeamsBaseUrl(),
       });
     }
 
-    const activityType = detectActivityType(msg);
+    const activityType = detectActivityType(msg, activity);
 
     // Extract links before stripping HTML
     const links = extractLinks(content);

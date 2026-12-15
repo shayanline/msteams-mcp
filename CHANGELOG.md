@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- `MSTEAMS_BROWSER` env var sets the login browser channel (e.g. `msedge`).
+
+### Fixed
+- `teams_get_activity`: read the current feed format (`properties.activity`). Items had empty content, the wrong sender and unresolvable conversation IDs.
+- Contact-URL senders are normalised to the MRI, fixing `isFromMe`.
+- Login browser runs with `--disable-gpu` (GPU crashes on WSL2).
+
 ## [0.30.1] - 2026-10-01
 
 ### Fixed

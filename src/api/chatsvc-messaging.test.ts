@@ -304,6 +304,17 @@ describe('getThreadMessages', () => {
     expect(newer.messageLink).toBeDefined();
   });
 
+  it('normalises a contact-URL sender to its MRI so isFromMe holds', async () => {
+    mockHttp.mockResolvedValueOnce(httpOk({ messages: [
+      { id: '17800003', messagetype: 'Text', content: 'mine', from: 'https://teams.cloud.microsoft/api/chatsvc/fr/v1/users/ME/contacts/8:orgid:me', originalarrivaltime: '2026-03-01T00:00:00Z' },
+    ] }));
+    const res = await getThreadMessages('19:c@thread.tacv2');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.messages[0].sender.mri).toBe('8:orgid:me');
+    expect(res.value.messages[0].isFromMe).toBe(true);
+  });
+
   it('honours asc order, limit, and startTime in the URL', async () => {
     mockHttp.mockResolvedValueOnce(httpOk({ messages: [
       { id: '17800001', messagetype: 'RichText/Html', content: 'a', originalarrivaltime: '2026-01-01T00:00:00Z' },
